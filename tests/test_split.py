@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from ratiopath.model_selection.split import (
     StratifiedGroupShuffleSplit,
@@ -55,3 +56,37 @@ def test_stratified_group_shuffle_split_splits():
 
         # test must contain at least one sample
         assert len(test_idx) > 0
+
+
+@pytest.mark.parametrize("use_groups", [True, False])
+@pytest.mark.parametrize("use_stratify", [True, False])
+@pytest.mark.parametrize(
+    ("n_groups", "rows_per_group", "train_size"),
+    [
+        (60, 3, 0.7),  # 0.7 * 180 = 125.99999999999999 -> 125 / 55
+        (60, 1, 0.15 / (1.0 - 0.7)),  # 0.4999999999999999
+        (83, 1, 0.7),
+        (29, 1, 0.5),
+    ],
+)
+def test_train_test_split_float_rounding(
+    n_groups, rows_per_group, train_size, use_groups, use_stratify
+):
+    # Converting the sample counts back to fractions used to round one side up,
+    # so the splitter raised "The sum of train_size and test_size = n + 1".
+    groups = np.repeat(np.arange(n_groups), rows_per_group)
+    y = np.repeat(np.arange(n_groups) % 3, rows_per_group)
+    x = np.arange(len(groups))
+
+    x_train, x_test = train_test_split(
+        x,
+        train_size=train_size,
+        random_state=0,
+        stratify=y if use_stratify else None,
+        groups=groups if use_groups else None,
+    )
+
+    assert len(x_train) + len(x_test) == len(x)
+    assert set(x_train).isdisjoint(x_test)
+    if use_groups:
+        assert set(groups[x_train]).isdisjoint(groups[x_test])

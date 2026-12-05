@@ -76,8 +76,8 @@ class StratifiedGroupShuffleSplit(GroupsConsumerMixin, BaseShuffleSplit):
         self,
         n_splits: Int = 5,
         *,
-        test_size: Float | None = None,
-        train_size: Float | None = None,
+        test_size: Int | Float | None = None,
+        train_size: Int | Float | None = None,
         random_state: np.random.RandomState | Int | None = None,
     ) -> None:
         super().__init__(
@@ -175,8 +175,8 @@ class StratifiedGroupShuffleSplit(GroupsConsumerMixin, BaseShuffleSplit):
 )
 def train_test_split(
     *arrays: Any,
-    test_size: Float | None = None,
-    train_size: Float | None = None,
+    test_size: Int | Float | None = None,
+    train_size: Int | Float | None = None,
     random_state: np.random.RandomState | Int | None = None,
     shuffle: bool = True,
     stratify: ArrayLike | None = None,
@@ -278,12 +278,27 @@ def train_test_split(
         else:
             cvclass = StratifiedShuffleSplit if stratify is not None else ShuffleSplit
 
-        # It is safer to pass fractions, because some splitters calculate n_samplers
-        # as number of groups, not samples
+        # The splitter validates the sizes again. Converting n_train / n_test back to
+        # fractions can round up by one (e.g. 55 / 180 * 180 = 55.00000000000001 is
+        # ceiled to 56), so n_train + n_test exceeds n_samples and it raises.
+        cv_test_size: Int | Float
+        cv_train_size: Int | Float | None
+        if cvclass is GroupShuffleSplit:
+            # GroupShuffleSplit counts groups, not samples, so it needs fractions.
+            # Leave train_size out when the split covers all samples, so the
+            # splitter takes the complement instead of rounding both sides.
+            cv_test_size = n_test / n_samples
+            cv_train_size = (
+                None if n_train + n_test == n_samples else n_train / n_samples
+            )
+        else:
+            # The other splitters count samples, so the exact counts can be passed.
+            cv_test_size, cv_train_size = n_test, n_train
+
         cv = cvclass(
             n_splits=1,
-            test_size=n_test / n_samples,
-            train_size=n_train / n_samples,
+            test_size=cv_test_size,
+            train_size=cv_train_size,
             random_state=random_state,
         )
 
