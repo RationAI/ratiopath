@@ -70,12 +70,8 @@ class MeanAggregator[DType: np.generic](
 
     The aggregator allocates an additional `overlap_counter` accumulator with shape (1, *SpatialDims)
     to track how many tiles contributed to each pixel position. Positions no tile covered
-    hold `mark_uncovered_with` after finalization; `np.nan`, the mean of no tiles, tells
-    them apart from a predicted 0.
-
-    With `mark_uncovered_with=np.nan`, finalization is one in-place division that copies
-    neither the accumulator nor the counter, so a memory-mapped mask larger than RAM can be
-    averaged.
+    hold `mark_uncovered_with` after finalization; `np.nan` tells them apart from a
+    predicted 0 and averages a memory-mapped mask without loading it.
     """
 
     def __init__(
@@ -86,16 +82,6 @@ class MeanAggregator[DType: np.generic](
         mark_uncovered_with: float = 0.0,
         **kwargs: Any,
     ) -> None:
-        """Allocate the overlap counter beside the accumulator.
-
-        Args:
-            storage: The accumulator; the counter is allocated with the same storage type.
-            filename: The accumulator's file, for memory-mapped storage.
-            overlap_counter_filename: The counter's file; defaults to `filename` with an
-                `.overlaps` suffix.
-            mark_uncovered_with: The value finalization leaves where no tile was added.
-            kwargs: Extra arguments passed to the storage.
-        """
         self.mark_uncovered_with = mark_uncovered_with
         overlap_filename = overlap_counter_filename
         if overlap_filename is None and filename is not None:
@@ -120,13 +106,11 @@ class MeanAggregator[DType: np.generic](
 
     def finalize(self, accumulator: NDArray[DType]) -> MeanAggregatorResults[DType]:
         if np.isnan(self.mark_uncovered_with):
-            # 0 / 0 is NaN exactly where no tile was added. In place and without
-            # a copy of the counter, so a memory-mapped mask is never loaded whole.
+            # 0 / 0 is NaN exactly where no tile was added; no copy of the counter.
             with np.errstate(invalid="ignore"):
                 accumulator /= self.overlap_counter  # type: ignore[misc]
         else:
-            # Clamping the count leaves uncovered positions at their sum, 0. Any other
-            # mark has to be written there, which needs a mask of the uncovered positions.
+            # Uncovered positions end at 0; any other mark needs them masked.
             accumulator /= self.overlap_counter.clip(min=1)  # type: ignore[misc]
             if self.mark_uncovered_with != 0:
                 np.copyto(
