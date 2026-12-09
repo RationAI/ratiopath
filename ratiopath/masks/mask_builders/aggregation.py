@@ -70,8 +70,8 @@ class MeanAggregator[DType: np.generic](
 
     The aggregator allocates an additional `overlap_counter` accumulator with shape (1, *SpatialDims)
     to track how many tiles contributed to each pixel position. Positions no tile covered
-    hold `mark_uncovered_with` after finalization; `np.nan` tells them apart from a
-    predicted 0 and averages a memory-mapped mask without loading it.
+    end at 0, or at NaN with `uncovered_as_nan`, which tells them apart from a predicted 0
+    and averages a memory-mapped mask without loading it.
     """
 
     def __init__(
@@ -79,10 +79,10 @@ class MeanAggregator[DType: np.generic](
         storage: NDArray[DType],
         filename: Path | str | None = None,
         overlap_counter_filename: Path | str | None = None,
-        mark_uncovered_with: float = 0.0,
+        uncovered_as_nan: bool = False,
         **kwargs: Any,
     ) -> None:
-        self.mark_uncovered_with = mark_uncovered_with
+        self.uncovered_as_nan = uncovered_as_nan
         overlap_filename = overlap_counter_filename
         if overlap_filename is None and filename is not None:
             path = Path(filename)
@@ -105,19 +105,12 @@ class MeanAggregator[DType: np.generic](
         self.overlap_counter[:, *acc_slices] += 1
 
     def finalize(self, accumulator: NDArray[DType]) -> MeanAggregatorResults[DType]:
-        if np.isnan(self.mark_uncovered_with):
+        if self.uncovered_as_nan:
             # 0 / 0 is NaN exactly where no tile was added; no copy of the counter.
             with np.errstate(invalid="ignore"):
                 accumulator /= self.overlap_counter  # type: ignore[misc]
         else:
-            # Uncovered positions end at 0; any other mark needs them masked.
             accumulator /= self.overlap_counter.clip(min=1)  # type: ignore[misc]
-            if self.mark_uncovered_with != 0:
-                np.copyto(
-                    accumulator,
-                    self.mark_uncovered_with,
-                    where=self.overlap_counter == 0,
-                )
         return {
             "mask": accumulator,
             "overlap_counter": self.overlap_counter,
