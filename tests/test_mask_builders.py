@@ -259,6 +259,35 @@ def test_edge_clipping_clips_edges():
     assembler.cleanup()
 
 
+@pytest.mark.parametrize("mark", [0.0, np.nan, -1.0])
+def test_mean_marks_uncovered_positions(mark):
+    """Positions no tile covered hold the mark; covered ones the mean of their tiles."""
+    assembler = MaskBuilder(
+        source_extents=(16, 16),
+        source_tile_extent=(8, 8),
+        output_tile_extent=(8, 8),
+        stride=(4, 4),
+        n_channels=2,
+        storage="memmap",
+        aggregation=MeanAggregator,
+        dtype=np.float32,
+        mark_uncovered_with=mark,
+    )
+
+    tiles = np.stack([np.full((2, 8, 8), 1.0), np.full((2, 8, 8), 3.0)])
+    assembler.update_batch(
+        tiles.astype(np.float32), coords=np.asarray([[0, 0], [0, 4]])
+    )
+    mask = assembler.finalize()["mask"]
+
+    np.testing.assert_array_equal(mask[:, :8, :4], 1.0)
+    np.testing.assert_array_equal(mask[:, :8, 4:8], 2.0)
+    np.testing.assert_array_equal(mask[:, :8, 8:12], 3.0)
+    np.testing.assert_array_equal(mask[:, 8:, :], mark)
+    np.testing.assert_array_equal(mask[:, :, 12:], mark)
+    assembler.cleanup()
+
+
 @pytest.mark.parametrize(
     "source_extents, source_tile_extent, output_tile_extent, stride, expected_mask_extents",
     [
