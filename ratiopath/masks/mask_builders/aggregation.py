@@ -69,7 +69,9 @@ class MeanAggregator[DType: np.generic](
     - Computing ensemble averages from multiple passes
 
     The aggregator allocates an additional `overlap_counter` accumulator with shape (1, *SpatialDims)
-    to track how many tiles contributed to each pixel position.
+    to track how many tiles contributed to each pixel position. Positions no tile covered
+    end at 0, or at NaN with `uncovered_as_nan`, which tells them apart from a predicted 0
+    and averages a memory-mapped mask without loading it.
     """
 
     def __init__(
@@ -77,8 +79,10 @@ class MeanAggregator[DType: np.generic](
         storage: NDArray[DType],
         filename: Path | str | None = None,
         overlap_counter_filename: Path | str | None = None,
+        uncovered_as_nan: bool = False,
         **kwargs: Any,
     ) -> None:
+        self.uncovered_as_nan = uncovered_as_nan
         overlap_filename = overlap_counter_filename
         if overlap_filename is None and filename is not None:
             path = Path(filename)
@@ -101,7 +105,12 @@ class MeanAggregator[DType: np.generic](
         self.overlap_counter[:, *acc_slices] += 1
 
     def finalize(self, accumulator: NDArray[DType]) -> MeanAggregatorResults[DType]:
-        accumulator /= self.overlap_counter.clip(min=1)  # type: ignore[misc]
+        if self.uncovered_as_nan:
+            # 0 / 0 is NaN exactly where no tile was added; no copy of the counter.
+            with np.errstate(invalid="ignore"):
+                accumulator /= self.overlap_counter  # type: ignore[misc]
+        else:
+            accumulator /= self.overlap_counter.clip(min=1)  # type: ignore[misc]
         return {
             "mask": accumulator,
             "overlap_counter": self.overlap_counter,
