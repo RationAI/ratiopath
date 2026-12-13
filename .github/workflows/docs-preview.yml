@@ -52,8 +52,17 @@ jobs:
         if: github.event.action != 'closed'
         run: uv run --group docs mkdocs build --strict
 
+      - name: Explain fork preview limitation
+        if: >-
+          github.event.action != 'closed' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::warning::Documentation previews are disabled for pull requests from forks because fork tokens cannot push to gh-pages."
+
       - name: Deploy documentation preview
-        if: github.event.action != 'closed'
+        if: >-
+          github.event.action != 'closed' &&
+          github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -76,7 +85,9 @@ jobs:
           done
 
       - name: Remove documentation preview
-        if: github.event.action == 'closed'
+        if: >-
+          github.event.action == 'closed' &&
+          github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
